@@ -10,14 +10,31 @@ import config from './config';
 import logger from './utils/logger';
 import { handleHttpError } from './utils/error-handler';
 import apiGateway from './services/api-gateway';
+import mcpServer from './mcp';
 import authRoutes from './routes/auth';
 import userRoutes from './routes/user';
 import interactionRoutes from './routes/interaction';
+import { 
+  addSecurityHeaders, 
+  sanitizeInput, 
+  detectSuspiciousActivity,
+  requireHttps 
+} from './middleware/security';
+import auditLogger, { AuditEventType, AuditSeverity } from './utils/audit-logger';
+
+// Determine mode (HTTP server or MCP server)
+const MODE = process.env.MODE || config.MCP.TRANSPORT;
 
 // Initialize Express app
 const app: Express = express();
 
-// Apply middleware
+// Apply security middleware first
+app.use(addSecurityHeaders);
+app.use(requireHttps);
+app.use(sanitizeInput);
+app.use(detectSuspiciousActivity);
+
+// Apply other middleware
 // SECURITY FIX: Enhanced Helmet configuration with explicit XSS protection and HSTS
 app.use(helmet({
   // Enforce HTTPS with HSTS headers
@@ -136,12 +153,81 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   handleHttpError(res, err);
 });
 
-// Start the server
-const PORT = config.PORT || 3000;
-app.listen(PORT, () => {
-  logger.info(`Tinder API MCP Server running on port ${PORT}`);
-  logger.info(`Environment: ${config.NODE_ENV}`);
+/**
+ * Start server based on mode
+ */
+async function startServer(): Promise<void> {
+  try {
+    if (MODE === 'stdio') {
+      // MCP Server mode with stdio transport
+      logger.info('Starting in MCP server mode (stdio transport)...');
+      auditLogger.logSystem(
+        AuditEventType.SERVICE_STARTED,
+        AuditSeverity.INFO,
+        { mode: 'mcp-stdio' }
+      );
+      await mcpServer.start();
+    } else {
+      // HTTP Server mode
+      const PORT = config.PORT || 3000;
+      app.listen(PORT, () => {
+        logger.info(`Tinder API MCP Server running on port ${PORT}`);
+        logger.info(`Environment: ${config.NODE_ENV}`);
+        logger.info(`Mode: HTTP Server`);
+        
+        auditLogger.logSystem(
+          AuditEventType.SERVICE_STARTED,
+          AuditSeverity.INFO,
+          { mode: 'http', port: PORT, environment: config.NODE_ENV }
+        );
+      });
+    }
+  } catch (error) {
+    logger.error(`Failed to start server: ${(error as Error).message}`);
+    auditLogger.logSystem(
+      AuditEventType.SYSTEM_ERROR,
+      AuditSeverity.CRITICAL,
+      { error: (error as Error).message, mode: MODE }
+    );
+    process.exit(1);
+  }
+}
+
+// Handle graceful shutdown
+process.on('SIGINT', async () => {
+  logger.info('Received SIGINT, shutting down gracefully...');
+  auditLogger.logSystem(
+    AuditEventType.SERVICE_STOPPED,
+    AuditSeverity.INFO,
+    { reason: 'SIGINT' }
+  );
+  
+  if (MODE === 'stdio') {
+    await mcpServer.stop();
+  }
+  
+  await auditLogger.shutdown();
+  process.exit(0);
 });
+
+process.on('SIGTERM', async () => {
+  logger.info('Received SIGTERM, shutting down gracefully...');
+  auditLogger.logSystem(
+    AuditEventType.SERVICE_STOPPED,
+    AuditSeverity.INFO,
+    { reason: 'SIGTERM' }
+  );
+  
+  if (MODE === 'stdio') {
+    await mcpServer.stop();
+  }
+  
+  await auditLogger.shutdown();
+  process.exit(0);
+});
+
+// Start the server
+startServer();
 
 // Export app for testing
 export default app;

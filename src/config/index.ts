@@ -41,6 +41,49 @@ interface RateLimitConfig {
 interface SecurityConfig {
   TOKEN_SECRET: string;
   TOKEN_EXPIRY: string;
+  ENCRYPTION_KEY: string;
+  JWT_SECRET: string;
+  BCRYPT_ROUNDS: number;
+  SESSION_TIMEOUT: number;
+  MAX_LOGIN_ATTEMPTS: number;
+  LOCKOUT_DURATION: number;
+}
+
+/**
+ * Twilio configuration interface
+ */
+interface TwilioConfig {
+  ACCOUNT_SID: string;
+  AUTH_TOKEN: string;
+  PHONE_NUMBER: string;
+  SERVICE_SID?: string;
+}
+
+/**
+ * Facebook configuration interface
+ */
+interface FacebookConfig {
+  APP_ID: string;
+  APP_SECRET: string;
+  REDIRECT_URI: string;
+  GRAPH_API_VERSION: string;
+}
+
+/**
+ * Metorial configuration interface
+ */
+interface MetorialConfig {
+  API_KEY: string;
+  BASE_URL: string;
+}
+
+/**
+ * MCP configuration interface
+ */
+interface McpConfig {
+  SERVER_NAME: string;
+  SERVER_VERSION: string;
+  TRANSPORT: string;
 }
 
 /**
@@ -53,6 +96,10 @@ interface AppConfig {
   CACHE: CacheConfig;
   RATE_LIMIT: RateLimitConfig;
   SECURITY: SecurityConfig;
+  TWILIO: TwilioConfig;
+  FACEBOOK: FacebookConfig;
+  METORIAL: MetorialConfig;
+  MCP: McpConfig;
   LOG_LEVEL: string;
 }
 
@@ -105,6 +152,45 @@ const config: AppConfig = {
       throw new Error('TOKEN_SECRET environment variable is required for security. Please set it in your .env file.');
     })(),
     TOKEN_EXPIRY: process.env.TOKEN_EXPIRY || '24h',
+    ENCRYPTION_KEY: process.env.ENCRYPTION_KEY ? process.env.ENCRYPTION_KEY : (() => {
+      throw new Error('ENCRYPTION_KEY environment variable is required for security. Please set it in your .env file.');
+    })(),
+    JWT_SECRET: process.env.JWT_SECRET ? process.env.JWT_SECRET : (() => {
+      throw new Error('JWT_SECRET environment variable is required for security. Please set it in your .env file.');
+    })(),
+    BCRYPT_ROUNDS: parseIntEnv(process.env.BCRYPT_ROUNDS, 12),
+    SESSION_TIMEOUT: parseIntEnv(process.env.SESSION_TIMEOUT, 3600000),
+    MAX_LOGIN_ATTEMPTS: parseIntEnv(process.env.MAX_LOGIN_ATTEMPTS, 5),
+    LOCKOUT_DURATION: parseIntEnv(process.env.LOCKOUT_DURATION, 900000),
+  },
+  
+  // Twilio configuration
+  TWILIO: {
+    ACCOUNT_SID: process.env.TWILIO_ACCOUNT_SID || '',
+    AUTH_TOKEN: process.env.TWILIO_AUTH_TOKEN || '',
+    PHONE_NUMBER: process.env.TWILIO_PHONE_NUMBER || '',
+    SERVICE_SID: process.env.TWILIO_SERVICE_SID,
+  },
+  
+  // Facebook configuration
+  FACEBOOK: {
+    APP_ID: process.env.FACEBOOK_APP_ID || '',
+    APP_SECRET: process.env.FACEBOOK_APP_SECRET || '',
+    REDIRECT_URI: process.env.FACEBOOK_REDIRECT_URI || 'http://localhost:3000/mcp/auth/facebook/callback',
+    GRAPH_API_VERSION: process.env.FACEBOOK_GRAPH_API_VERSION || 'v18.0',
+  },
+  
+  // Metorial configuration
+  METORIAL: {
+    API_KEY: process.env.METORIAL_API_KEY || '',
+    BASE_URL: process.env.METORIAL_BASE_URL || 'https://api.metorial.com',
+  },
+  
+  // MCP configuration
+  MCP: {
+    SERVER_NAME: process.env.MCP_SERVER_NAME || 'tinder-api-mcp-server',
+    SERVER_VERSION: process.env.MCP_SERVER_VERSION || '1.0.0',
+    TRANSPORT: process.env.MCP_TRANSPORT || 'stdio',
   },
   
   // Logging configuration

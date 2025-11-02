@@ -1,0 +1,36 @@
+# Ensure .env files are never stored in Git, even if accidentally added
+*.env filter=git-crypt diff=git-crypt
+.env* filter=git-crypt diff=git-crypt
+
+# But allow .env.example to be committed
+.env.example -filter -diff
+env.example -filter -diff
+
+# Prevent any files with "secret", "key", or "token" in name from being committed
+*secret* filter=git-crypt diff=git-crypt
+*key* filter=git-crypt diff=git-crypt
+*token* filter=git-crypt diff=git-crypt
+
+# Except for example files
+*.example -filter -diff
+*-example* -filter -diff
+
+# Line ending normalization
+* text=auto
+*.js text eol=lf
+*.ts text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.mov binary
+*.mp4 binary
+*.mp3 binary
+*.zip binary
+*.gz binary
+

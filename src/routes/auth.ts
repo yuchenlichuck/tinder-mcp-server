@@ -7,9 +7,11 @@ import express, { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import logger from '../utils/logger';
 import { handleHttpError } from '../utils/error-handler';
-import authService from '../services/authentication';
+import enhancedAuth from '../services/enhanced-auth';
 import { validateBody } from '../middleware/validation-middleware';
 import baseSchema from '../schemas/common/base.schema';
+import { rateLimitLoginAttempts } from '../middleware/security';
+import auditLogger, { AuditEventType, AuditSeverity } from '../utils/audit-logger';
 
 // Create router
 const router: Router = express.Router();
@@ -20,18 +22,32 @@ const router: Router = express.Router();
  */
 router.post(
   '/sms/send',
+  rateLimitLoginAttempts,
   validateBody('auth.sms.request'),
   async (req: Request, res: Response) => {
     try {
       const { phoneNumber } = req.body;
       
-      const result = await authService.authenticateWithSMS(phoneNumber);
+      const result = await enhancedAuth.authenticateWithSms(phoneNumber);
+      
+      auditLogger.logAuth(
+        AuditEventType.LOGIN_SUCCESS,
+        undefined,
+        'success',
+        { phoneNumber: phoneNumber.slice(-4), step: 'verification_sent' }
+      );
       
       res.json({
         success: true,
         data: result
       });
     } catch (error) {
+      auditLogger.logAuth(
+        AuditEventType.LOGIN_FAILED,
+        undefined,
+        'failure',
+        { phoneNumber: req.body.phoneNumber?.slice(-4), error: (error as Error).message }
+      );
       handleHttpError(res, error as Error);
     }
   }
@@ -43,18 +59,36 @@ router.post(
  */
 router.post(
   '/sms/validate',
+  rateLimitLoginAttempts,
   validateBody('auth.otpVerification.request'),
   async (req: Request, res: Response) => {
     try {
       const { phoneNumber, otpCode } = req.body;
       
-      const result = await authService.authenticateWithSMS(phoneNumber, otpCode);
+      const result = await enhancedAuth.authenticateWithSms(phoneNumber, otpCode);
+      
+      auditLogger.logAuth(
+        AuditEventType.LOGIN_SUCCESS,
+        result.userId,
+        'success',
+        { 
+          phoneNumber: phoneNumber.slice(-4), 
+          provider: result.provider,
+          isNewUser: result.isNewUser 
+        }
+      );
       
       res.json({
         success: true,
         data: result
       });
     } catch (error) {
+      auditLogger.logAuth(
+        AuditEventType.LOGIN_FAILED,
+        undefined,
+        'failure',
+        { phoneNumber: req.body.phoneNumber?.slice(-4), error: (error as Error).message }
+      );
       handleHttpError(res, error as Error);
     }
   }
@@ -66,22 +100,99 @@ router.post(
  */
 router.post(
   '/facebook',
+  rateLimitLoginAttempts,
   validateBody('auth.facebook.request'),
   async (req: Request, res: Response) => {
     try {
-      const { accessToken } = req.body;
+      const { accessToken, isAuthCode } = req.body;
       
-      const result = await authService.authenticateWithFacebook(accessToken);
+      const result = await enhancedAuth.authenticateWithFacebook(
+        accessToken,
+        isAuthCode || false
+      );
+      
+      auditLogger.logAuth(
+        AuditEventType.LOGIN_SUCCESS,
+        result.userId,
+        'success',
+        { 
+          provider: result.provider,
+          isNewUser: result.isNewUser 
+        }
+      );
       
       res.json({
         success: true,
         data: result
       });
     } catch (error) {
+      auditLogger.logAuth(
+        AuditEventType.LOGIN_FAILED,
+        undefined,
+        'failure',
+        { provider: 'facebook', error: (error as Error).message }
+      );
       handleHttpError(res, error as Error);
     }
   }
 );
+
+/**
+ * Get Facebook OAuth URL
+ * GET /mcp/auth/facebook/url
+ */
+router.get('/facebook/url', async (req: Request, res: Response) => {
+  try {
+    const state = req.query.state as string | undefined;
+    const url = enhancedAuth.getFacebookAuthUrl(state);
+    
+    res.json({
+      success: true,
+      data: { url }
+    });
+  } catch (error) {
+    handleHttpError(res, error as Error);
+  }
+});
+
+/**
+ * Facebook OAuth callback
+ * GET /mcp/auth/facebook/callback
+ */
+router.get('/facebook/callback', async (req: Request, res: Response) => {
+  try {
+    const { code, state } = req.query;
+    
+    if (!code) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Authorization code is required' }
+      });
+    }
+    
+    const result = await enhancedAuth.authenticateWithFacebook(code as string, true);
+    
+    auditLogger.logAuth(
+      AuditEventType.LOGIN_SUCCESS,
+      result.userId,
+      'success',
+      { provider: 'facebook', state }
+    );
+    
+    res.json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    auditLogger.logAuth(
+      AuditEventType.LOGIN_FAILED,
+      undefined,
+      'failure',
+      { provider: 'facebook', error: (error as Error).message }
+    );
+    handleHttpError(res, error as Error);
+  }
+});
 
 /**
  * Verify CAPTCHA
@@ -103,11 +214,11 @@ router.post(
     try {
       const { captchaInput, vendor } = req.body;
       
-      const result = await authService.verifyCaptcha(captchaInput, vendor);
+      const isValid = await enhancedAuth.verifyCaptcha(captchaInput, vendor);
       
       res.json({
         success: true,
-        data: result
+        data: { verified: isValid }
       });
     } catch (error) {
       handleHttpError(res, error as Error);
@@ -124,7 +235,6 @@ router.post(
   validateBody('auth.refreshToken.request'),
   async (req: Request, res: Response) => {
     try {
-      const { refreshToken } = req.body;
       const userId = req.headers['x-user-id'] as string;
       
       if (!userId) {
@@ -136,17 +246,26 @@ router.post(
         });
       }
       
-      const token = await authService.refreshToken(userId);
+      const result = await enhancedAuth.refreshAuthentication(userId);
+      
+      auditLogger.logAuth(
+        AuditEventType.TOKEN_REFRESH,
+        userId,
+        'success',
+        { sessionId: result.sessionId }
+      );
       
       res.json({
         success: true,
-        data: {
-          token,
-          refreshToken: refreshToken,
-          expiresAt: Math.floor(Date.now() / 1000) + 3600 // 1 hour expiry
-        }
+        data: result
       });
     } catch (error) {
+      auditLogger.logAuth(
+        AuditEventType.TOKEN_REFRESH,
+        req.headers['x-user-id'] as string,
+        'failure',
+        { error: (error as Error).message }
+      );
       return handleHttpError(res, error as Error);
     }
   }
@@ -161,9 +280,8 @@ router.post(
   validateBody('auth.logout.request'),
   async (req: Request, res: Response) => {
     try {
-      // We're not using sessionId and allSessions yet, but they're validated by the schema
-      // const { sessionId, allSessions } = req.body;
       const userId = req.headers['x-user-id'] as string;
+      const provider = req.body.provider as 'facebook' | undefined;
       
       if (!userId) {
         return res.status(400).json({
@@ -174,17 +292,29 @@ router.post(
         });
       }
       
-      // For now, just remove the token
-      const success = authService.removeToken(userId);
+      await enhancedAuth.logout(userId, provider);
+      
+      auditLogger.logAuth(
+        AuditEventType.LOGOUT,
+        userId,
+        'success',
+        { provider }
+      );
       
       res.json({
         success: true,
         data: {
-          status: success ? 'success' : 'error',
-          message: success ? 'Successfully logged out' : 'Failed to logout'
+          status: 'success',
+          message: 'Successfully logged out'
         }
       });
     } catch (error) {
+      auditLogger.logAuth(
+        AuditEventType.LOGOUT,
+        req.headers['x-user-id'] as string,
+        'failure',
+        { error: (error as Error).message }
+      );
       return handleHttpError(res, error as Error);
     }
   }

@@ -13,13 +13,13 @@ import { ErrorCodes, ErrorResponse } from '../types';
  */
 export class ApiError extends Error {
   code: ErrorCodes;
-  details: any;
-  statusCode?: number;
+  data: any; // Changed from 'details' to 'data' for consistency
+  statusCode: number;
 
-  constructor(code: ErrorCodes, message: string, details: any = null, statusCode?: number) {
+  constructor(code: ErrorCodes, message: string, data: any = null, statusCode: number = 500) {
     super(message);
     this.code = code;
-    this.details = details;
+    this.data = data;
     this.statusCode = statusCode;
     this.name = 'ApiError';
     

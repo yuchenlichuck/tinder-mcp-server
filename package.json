@@ -6,11 +6,17 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
+    "start:mcp": "MODE=stdio node dist/index.js",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "dev:mcp": "MODE=stdio ts-node-dev --respawn --transpile-only src/index.ts",
     "test": "jest",
     "lint": "eslint . --ext .ts",
     "format": "prettier --write \"src/**/*.ts\"",
-    "install-zod": "npm install zod@4.0.0-beta.1"
+    "install-zod": "npm install zod@4.0.0-beta.1",
+    "generate-secrets": "node scripts/generate-secrets.js",
+    "verify-security": "bash scripts/verify-security.sh",
+    "pre-push": "npm run verify-security",
+    "setup": "npm install && npm run generate-secrets && npm run build"
   },
   "keywords": [
     "tinder",
@@ -21,7 +27,9 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^0.5.0",
     "axios": "^1.6.2",
+    "bcrypt": "^5.1.1",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
@@ -29,10 +37,12 @@
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "node-cache": "^5.1.2",
+    "twilio": "^4.19.3",
     "winston": "^3.11.0",
     "zod": "^4.0.0-beta.1"
   },
   "devDependencies": {
+    "@types/bcrypt": "^5.0.2",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/jest": "^29.5.11",
